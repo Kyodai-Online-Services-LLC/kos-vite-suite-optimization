@@ -132,7 +132,7 @@ Este proyecto **no reemplaza** VitePOS ni Vite Rewards. Su funcion es **optimiza
 
 Dependiendo del archivo que uses:
 
-- [kos-vite-suite-optimizations.php](./kos-vite-suite-optimizations.php): pensado para sitios donde se usa **VitePOS**, **Vite Rewards** o ambos, con especial foco en instalaciones donde conviven los dos.
+- [kos-vite-suite-optimizations.php](./kos-vite-suite-optimizations.php): pensado para sitios donde se usa **VitePOS** y **Vite Rewards**, con especial foco en instalaciones donde conviven los dos.
 - [standalone/kos-vitepos-optimization.php](./standalone/kos-vitepos-optimization.php): requiere **VitePOS** instalado y activo.
 - [standalone/kos-vite-rewards-optimization.php](./standalone/kos-vite-rewards-optimization.php): requiere **Vite Rewards** instalado y activo.
 
