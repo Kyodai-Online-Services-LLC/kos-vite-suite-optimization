@@ -81,6 +81,40 @@ Resultado observado:
 - se detectaron assets reales de Rewards en la pagina:
   - `wp-content/plugins/vite-rewards/client-assets/js/script.js`
   - `wp-content/plugins/vite-rewards/client-assets/css/style.css`
+- se detectaron tambien:
+  - DOM propio de Rewards presente
+  - request `admin-ajax.php?action=apbd-rep-m-vite-reward-settings-user-reward-data` con `200`
+- flujo funcional validado:
+  - aplicacion de `1500` puntos correcta
+  - generacion del cupon `reward(1500)` correcta
+  - total recalculado de `$27.72` a `$22.58`
+
+Estado:
+
+- aprobado
+
+### 2.1 Frontend legitimo: checkout
+
+URL probada:
+
+- `https://example.com/checkout/`
+
+Resultado esperado:
+
+- `Vite Rewards` permitido
+- `VitePOS` bloqueado
+- requests criticas de checkout funcionando
+
+Resultado observado:
+
+- correcto
+- se detectaron assets reales de Rewards en la pagina:
+  - `wp-content/plugins/vite-rewards/client-assets/js/script.js`
+  - `wp-content/plugins/vite-rewards/client-assets/css/style.css`
+- request critica de WooCommerce confirmada con `200`:
+  - `?wc-ajax=update_order_review`
+- en el estado actual del sitio no se detecto un widget visual independiente de Rewards en el DOM de checkout
+- aun asi, la superficie quedo permitida correctamente y el flujo de recalculo de checkout siguio operativo
 
 Estado:
 
@@ -305,11 +339,12 @@ Estado:
 - una pagina admin propia de `Rewards` puede necesitar assets base compartidos de `VitePOS/DCI`
 - por tanto, el hook-stripping de `VitePOS` no debe ejecutarse dentro de una pagina real de `Rewards`
 - el admin general puede quedar limpio sin romper las pantallas propias de ambos plugins
+- `cart` quedo validado con uso real de Rewards, incluyendo carga de assets, request auxiliar y aplicacion funcional del descuento
+- `checkout` quedo validado como superficie permitida con assets reales y `wc-ajax=update_order_review` funcional, aunque en el estado actual del sitio no se observo widget visual independiente de Rewards
 
 ## Pruebas pendientes recomendadas
 
-- flujo funcional real de Rewards en `cart` con aplicacion y retiro de puntos
-- flujo funcional real de Rewards en `checkout`, incluyendo `wc-ajax=update_order_review`
+- validacion funcional adicional en `checkout` si el sitio llega a mostrar un widget visual independiente de Rewards en esa superficie
 - flujo funcional real de Rewards dentro del POS con cliente seleccionado
 - validacion de menus visibles tras login en distintos perfiles si aplica
 - validacion adicional en entornos multisite si el proyecto se usa en red
