@@ -81,6 +81,7 @@ Superficies legitimas contempladas:
 - `admin-ajax.php` con acciones `apbd-vite-pos*` y `vtp_*`
 - manifest del POS
 - admin propio del POS
+- pagina admin propia de Rewards cuando Rewards necesita assets base compartidos de `VitePOS/DCI`
 
 ### Vite Rewards
 
@@ -109,6 +110,12 @@ VitePOS y Vite Rewards comparten base AppsBD, pero **no deben tratarse igual** a
 - Rewards debe detectar solo por `reward`, `vite_reward`, `vite-rewards`, `vite_rewards`
 
 Si Rewards usa `appsbd` para hook-stripping, puede romper estilos y scripts de VitePOS.
+
+Tambien se confirmo otra regla importante en admin:
+
+- una pagina admin propia de Rewards puede necesitar assets base compartidos del ecosistema `VitePOS/DCI`
+- por eso, cuando la request actual es una pagina real de Rewards, el hook-stripping de VitePOS no debe ejecutarse ahi
+- si se recorta VitePOS dentro de `page=vite-rewards`, Rewards puede quedar en blanco aunque su propia allowlist este correcta
 
 ## Deteccion dinamica actual
 

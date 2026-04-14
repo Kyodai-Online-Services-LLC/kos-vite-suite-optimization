@@ -51,6 +51,8 @@
  *
  * Si Rewards usara appsbd como criterio de hook-stripping, romperia estilos
  * y scripts de VitePOS, que fue un bug real ya detectado en pruebas.
+ *
+ * @package KOS\ViteSuiteOptimization
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -67,7 +69,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * @return string
  */
 function kos_vs_uri() {
-	return isset( $_SERVER['REQUEST_URI'] ) ? (string) $_SERVER['REQUEST_URI'] : '';
+	// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Raw REQUEST_URI is only normalized for internal routing decisions.
+	return isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
 }
 
 /**
@@ -333,9 +336,9 @@ function kos_vs_get_rewards_ajax_origin_surface() {
 
 	// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only AJAX origin classification.
 	if ( isset( $_REQUEST['_wp_http_referer'] ) && is_string( $_REQUEST['_wp_http_referer'] ) ) {
-		$referer = wp_unslash( $_REQUEST['_wp_http_referer'] );
+		$referer = esc_url_raw( wp_unslash( $_REQUEST['_wp_http_referer'] ) );
 	} elseif ( isset( $_SERVER['HTTP_REFERER'] ) && is_string( $_SERVER['HTTP_REFERER'] ) ) {
-		$referer = wp_unslash( $_SERVER['HTTP_REFERER'] );
+		$referer = esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) );
 	}
 	// phpcs:enable
 
@@ -365,6 +368,100 @@ function kos_vs_maybe_log_reflection_exception( $context, \ReflectionException $
 	if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
 		error_log( 'KOS Vite Suite [' . $context . '] ReflectionException: ' . $e->getMessage() ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 	}
+}
+
+/**
+ * Comprueba si un texto contiene alguno de los tokens indicados.
+ *
+ * @param string $value  Texto a revisar.
+ * @param array  $tokens Tokens a comparar.
+ *
+ * @return bool
+ */
+function kos_vs_string_matches_tokens( $value, $tokens ) {
+	$value = strtolower( (string) $value );
+
+	if ( '' === $value ) {
+		return false;
+	}
+
+	foreach ( $tokens as $token ) {
+		if ( false !== strpos( $value, strtolower( (string) $token ) ) ) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Intenta obtener el archivo fuente de un callback para clasificacion.
+ *
+ * @param callable $callable_fn Callback interno.
+ * @param string   $context     Contexto logico de logging.
+ *
+ * @return string
+ */
+function kos_vs_get_callback_source_file( $callable_fn, $context ) {
+	try {
+		if ( is_array( $callable_fn ) && isset( $callable_fn[0], $callable_fn[1] ) ) {
+			$ref = new \ReflectionMethod( $callable_fn[0], (string) $callable_fn[1] );
+			return strtolower( (string) $ref->getFileName() );
+		}
+
+		if ( is_string( $callable_fn ) || $callable_fn instanceof \Closure ) {
+			$ref = new \ReflectionFunction( $callable_fn );
+			return strtolower( (string) $ref->getFileName() );
+		}
+	} catch ( \ReflectionException $e ) {
+		kos_vs_maybe_log_reflection_exception( $context, $e );
+	}
+
+	return '';
+}
+
+/**
+ * Retira assets admin ya encolados o registrados segun tokens de handle/src.
+ *
+ * @param \WP_Dependencies|null $registry Registry de scripts o estilos.
+ * @param array                 $tokens   Tokens de deteccion.
+ *
+ * @return int
+ */
+function kos_vs_strip_admin_registry_assets( $registry, $tokens ) {
+	$removed = 0;
+
+	if ( ! $registry instanceof \WP_Dependencies ) {
+		return $removed;
+	}
+
+	$handles = array_unique(
+		array_merge(
+			array_keys( (array) $registry->registered ),
+			(array) $registry->queue
+		)
+	);
+
+	foreach ( $handles as $handle ) {
+		$registered = isset( $registry->registered[ $handle ] ) ? $registry->registered[ $handle ] : null;
+		$src        = $registered && isset( $registered->src ) ? (string) $registered->src : '';
+
+		if ( ! kos_vs_string_matches_tokens( (string) $handle, $tokens ) && ! kos_vs_string_matches_tokens( $src, $tokens ) ) {
+			continue;
+		}
+
+		if ( method_exists( $registry, 'dequeue' ) ) {
+			$registry->dequeue( $handle );
+		}
+
+		if ( method_exists( $registry, 'remove' ) ) {
+			$registry->remove( $handle );
+		}
+
+		++$removed;
+	}
+
+	return $removed;
 }
 
 /**
@@ -425,6 +522,7 @@ function kos_vs_send_debug_headers() {
 
 add_action( 'send_headers', 'kos_vs_send_debug_headers', 999 );
 add_action( 'admin_init', 'kos_vs_send_debug_headers', 999 );
+add_action( 'admin_head', 'kos_vs_send_debug_headers', 1 );
 
 /**
  * Comprueba si la request actual es admin o login.
@@ -633,6 +731,7 @@ function kos_vs_is_vitepos_admin_page() {
 }
 
 add_action( 'admin_enqueue_scripts', 'kos_vs_strip_vitepos_admin_assets', 9999 );
+add_action( 'admin_print_scripts', 'kos_vs_strip_vitepos_admin_assets_late', 9999 );
 
 /**
  * Quita callbacks de VitePOS en admin general, pero nunca en paginas reales del POS.
@@ -645,7 +744,12 @@ function kos_vs_strip_vitepos_admin_assets() {
 		return;
 	}
 
-	global $wp_filter;
+	if ( kos_vs_is_rewards_admin_page() ) {
+		kos_vs_emit_debug_header( 'VitePOS', 'Allowed-Admin-Shared-Rewards-Page' );
+		return;
+	}
+
+	global $wp_filter, $wp_scripts, $wp_styles;
 
 	$removed_count = 0;
 
@@ -671,10 +775,49 @@ function kos_vs_strip_vitepos_admin_assets() {
 		}
 	}
 
+	$removed_count += kos_vs_strip_admin_registry_assets( $wp_scripts, array( 'vitepos', 'appsbd', 'apbd', 'dci' ) );
+	$removed_count += kos_vs_strip_admin_registry_assets( $wp_styles, array( 'vitepos', 'appsbd', 'apbd', 'dci' ) );
+
 	if ( $removed_count > 0 ) {
 		kos_vs_emit_debug_header( 'VitePOS', 'Hook-Stripped-Admin', (string) $removed_count );
 	} else {
 		kos_vs_emit_debug_header( 'VitePOS', 'Allowed-Admin-General' );
+	}
+}
+
+/**
+ * Segunda pasada tardia para sacar scripts de VitePOS que entren despues.
+ *
+ * @return void
+ */
+function kos_vs_strip_vitepos_admin_assets_late() {
+	if ( kos_vs_is_vitepos_admin_page() ) {
+		return;
+	}
+
+	if ( kos_vs_is_rewards_admin_page() ) {
+		return;
+	}
+
+	global $wp_filter, $wp_scripts;
+
+	$removed_count = 0;
+
+	if ( isset( $wp_filter['admin_print_scripts'] ) && is_a( $wp_filter['admin_print_scripts'], 'WP_Hook' ) ) {
+		foreach ( $wp_filter['admin_print_scripts']->callbacks as $priority => $callbacks ) {
+			foreach ( $callbacks as $id => $callback ) {
+				if ( kos_vs_is_vitepos_callback( $callback ) ) {
+					unset( $wp_filter['admin_print_scripts']->callbacks[ $priority ][ $id ] );
+					++$removed_count;
+				}
+			}
+		}
+	}
+
+	$removed_count += kos_vs_strip_admin_registry_assets( $wp_scripts, array( 'vitepos', 'appsbd', 'apbd', 'dci' ) );
+
+	if ( $removed_count > 0 ) {
+		kos_vs_emit_debug_header( 'VitePOS', 'Hook-Stripped-Admin-Late', (string) $removed_count );
 	}
 }
 
@@ -686,27 +829,29 @@ function kos_vs_strip_vitepos_admin_assets() {
  * @return bool
  */
 function kos_vs_is_vitepos_callback( $callback ) {
+	if ( ! isset( $callback['function'] ) ) {
+		return false;
+	}
+
 	$fn = $callback['function'];
 
-	if ( is_array( $fn ) && isset( $fn[0] ) && is_object( $fn[0] ) ) {
-		$class = strtolower( get_class( $fn[0] ) );
+	if ( is_string( $fn ) && kos_vs_string_matches_tokens( $fn, array( 'vitepos', 'appsbd', 'apbd' ) ) ) {
+		return true;
+	}
 
-		if ( false !== strpos( $class, 'vitepos' ) || false !== strpos( $class, 'appsbd' ) ) {
+	if ( is_array( $fn ) && isset( $fn[0], $fn[1] ) ) {
+		$class_name = is_object( $fn[0] ) ? get_class( $fn[0] ) : (string) $fn[0];
+		$method     = (string) $fn[1];
+
+		if ( kos_vs_string_matches_tokens( $class_name, array( 'vitepos', 'appsbd', 'apbd' ) ) || kos_vs_string_matches_tokens( $method, array( 'vitepos', 'appsbd', 'apbd' ) ) ) {
 			return true;
 		}
 	}
 
-	if ( $fn instanceof \Closure ) {
-		try {
-			$ref  = new \ReflectionFunction( $fn );
-			$file = strtolower( (string) $ref->getFileName() );
+	$file = kos_vs_get_callback_source_file( $fn, 'vitepos-callback' );
 
-			if ( false !== strpos( $file, 'vitepos' ) || false !== strpos( $file, 'appsbd' ) ) {
-				return true;
-			}
-		} catch ( \ReflectionException $e ) {
-			kos_vs_maybe_log_reflection_exception( 'vitepos-callback', $e );
-		}
+	if ( kos_vs_string_matches_tokens( $file, array( 'vitepos', 'appsbd', 'apbd' ) ) ) {
+		return true;
 	}
 
 	return false;
@@ -871,7 +1016,7 @@ function kos_vs_strip_rewards_admin_assets() {
 		return;
 	}
 
-	global $wp_filter;
+	global $wp_filter, $wp_scripts, $wp_styles;
 
 	$removed_count = 0;
 
@@ -897,6 +1042,9 @@ function kos_vs_strip_rewards_admin_assets() {
 		}
 	}
 
+	$removed_count += kos_vs_strip_admin_registry_assets( $wp_scripts, array( 'reward', 'vite_reward', 'vite-reward', 'vite_rewards' ) );
+	$removed_count += kos_vs_strip_admin_registry_assets( $wp_styles, array( 'reward', 'vite_reward', 'vite-reward', 'vite_rewards' ) );
+
 	if ( $removed_count > 0 ) {
 		kos_vs_emit_debug_header( 'ViteRewards', 'Hook-Stripped-Admin', (string) $removed_count );
 	} else {
@@ -915,27 +1063,29 @@ function kos_vs_strip_rewards_admin_assets() {
  * @return bool
  */
 function kos_vs_is_rewards_callback( $callback ) {
+	if ( ! isset( $callback['function'] ) ) {
+		return false;
+	}
+
 	$fn = $callback['function'];
 
-	if ( is_array( $fn ) && isset( $fn[0] ) && is_object( $fn[0] ) ) {
-		$class = strtolower( get_class( $fn[0] ) );
+	if ( is_string( $fn ) && kos_vs_string_matches_tokens( $fn, array( 'reward', 'vite_reward', 'vite-reward', 'vite_rewards' ) ) ) {
+		return true;
+	}
 
-		if ( false !== strpos( $class, 'reward' ) || false !== strpos( $class, 'vite_reward' ) ) {
+	if ( is_array( $fn ) && isset( $fn[0], $fn[1] ) ) {
+		$class_name = is_object( $fn[0] ) ? get_class( $fn[0] ) : (string) $fn[0];
+		$method     = (string) $fn[1];
+
+		if ( kos_vs_string_matches_tokens( $class_name, array( 'reward', 'vite_reward', 'vite-reward', 'vite_rewards' ) ) || kos_vs_string_matches_tokens( $method, array( 'reward', 'vite_reward', 'vite-reward', 'vite_rewards' ) ) ) {
 			return true;
 		}
 	}
 
-	if ( $fn instanceof \Closure ) {
-		try {
-			$ref  = new \ReflectionFunction( $fn );
-			$file = strtolower( (string) $ref->getFileName() );
+	$file = kos_vs_get_callback_source_file( $fn, 'rewards-callback' );
 
-			if ( false !== strpos( $file, 'vite-rewards' ) || false !== strpos( $file, 'vite_rewards' ) ) {
-				return true;
-			}
-		} catch ( \ReflectionException $e ) {
-			kos_vs_maybe_log_reflection_exception( 'rewards-callback', $e );
-		}
+	if ( kos_vs_string_matches_tokens( $file, array( 'reward', 'vite_reward', 'vite-reward', 'vite_rewards' ) ) ) {
+		return true;
 	}
 
 	return false;
