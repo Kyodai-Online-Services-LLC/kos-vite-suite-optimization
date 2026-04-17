@@ -175,6 +175,38 @@ Estado:
 
 - aprobado
 
+### 4.1 Frontend legitimo: POS con Rewards en uso real
+
+URL probada:
+
+- `https://example.com/gepos`
+
+Condicion de prueba:
+
+- sesion autenticada
+- cliente buscado y seleccionado dentro del POS
+
+Resultado esperado:
+
+- Rewards sigue operativo dentro del contexto del POS
+- no aparecen valores rotos como `Available Points` vacio, `Max usage` vacio, `undefined` o `NaN`
+
+Resultado observado:
+
+- correcto
+- se selecciono el cliente `Violeta Rivas` dentro del POS
+- el request `wp-json/vitepos/v1/customer/list` respondio `200`
+- la respuesta del cliente devolvio valores validos para Rewards:
+  - `points: 0`
+  - `max_usage: 0`
+- el request `wp-json/vitepos/v1/basic/settings` siguio respondiendo `200` y mantuvo `reward_settings` disponibles dentro del bootstrap del POS
+- no se detectaron cadenas `undefined` ni `NaN` en el DOM tras seleccionar el cliente
+- en el estado actual del sitio no se renderizo un bloque visual independiente de Rewards dentro del POS, pero los datos llegaron con valores numericos validos y sin roturas de interfaz
+
+Estado:
+
+- aprobado
+
 ### 5. Admin general: dashboard
 
 URL probada:
@@ -341,10 +373,10 @@ Estado:
 - el admin general puede quedar limpio sin romper las pantallas propias de ambos plugins
 - `cart` quedo validado con uso real de Rewards, incluyendo carga de assets, request auxiliar y aplicacion funcional del descuento
 - `checkout` quedo validado como superficie permitida con assets reales y `wc-ajax=update_order_review` funcional, aunque en el estado actual del sitio no se observo widget visual independiente de Rewards
+- el flujo real de POS con cliente seleccionado mantuvo datos validos de Rewards sin `undefined`, `NaN` ni campos vacios rotos
 
 ## Pruebas pendientes recomendadas
 
 - validacion funcional adicional en `checkout` si el sitio llega a mostrar un widget visual independiente de Rewards en esa superficie
-- flujo funcional real de Rewards dentro del POS con cliente seleccionado
 - validacion de menus visibles tras login en distintos perfiles si aplica
 - validacion adicional en entornos multisite si el proyecto se usa en red
